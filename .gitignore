@@ -8,6 +8,7 @@ FX久留美/save.json
 FX久留美/save.bak.json
 FX久留美/save_*.json
 FX久留美/*.tmp
+FX久留美/python_path.txt
 
 # 工具临时产物
 .acl-reports/

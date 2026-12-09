@@ -18,8 +18,9 @@
 **如果双击没反应**：
 
 - 本程序使用本机 Python 运行，需要 Python 3.10 以上且带 tkinter（官方安装包默认自带）。
-- `启动.bat` 只从系统 PATH 里找解释器：先试 `pythonw`（不弹黑框），没有就退回 `python`。
-- 如果两个都找不到，说明 Python 没装或者装的时候没勾「Add python.exe to PATH」，装好后重新双击即可。
+- `启动.bat` 会按顺序找解释器：`py -3` → PATH 里的 `pythonw` / `python`（跳过 `WindowsApps` 下 0 字节的「应用商店别名」）→ 常见安装目录 → 本目录的 `python_path.txt`；每个候选都会实际试一次 `import tkinter`，能用才采用。
+- 还找不到就手动指定：在本文件夹新建 `python_path.txt`，第一行写 `pythonw.exe` 的完整路径。
+- Windows 自带的 `python.exe` 若是应用商店占位符（0 字节），双击不会有任何反应——去 python.org 装正式版并勾选「Add python.exe to PATH」。
 
 ---
 

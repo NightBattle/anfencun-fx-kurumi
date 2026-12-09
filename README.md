@@ -4,7 +4,7 @@
 双击一个 `启动.bat` 就能玩：随机行情、可调杠杆、开仓平仓、浮盈浮亏、强制平仓、存档续玩。
 不联网、不登录、不上传，全部数据都是程序目录下的两个 JSON 文件。
 
-> 想直接玩：到 [Releases](https://github.com/NightBattle/fx-kurumi-terminal/releases) 下载 zip，解压后双击 `FX久留美\启动.bat`。
+> 想直接玩：到 [Releases](https://github.com/NightBattle/anfencun-fx-kurumi/releases) 下载 zip，解压后双击 `FX久留美\启动.bat`。
 
 ![行情页](shot_market.png)
 
@@ -86,15 +86,15 @@
 
 ### 方式一：下载发布包（推荐）
 
-1. 打开 [Releases](https://github.com/NightBattle/fx-kurumi-terminal/releases)，下载最新 `fx-kurumi-terminal-vX.Y.Z.zip`。
+1. 打开 [Releases](https://github.com/NightBattle/anfencun-fx-kurumi/releases)，下载最新 `fx-kurumi-terminal-vX.Y.Z.zip`。
 2. 解压到任意目录（路径带中文也可以）。
 3. 双击 `FX久留美\启动.bat`。
 
 ### 方式二：从源码运行
 
 ```bat
-git clone https://github.com/NightBattle/fx-kurumi-terminal.git
-cd fx-kurumi-terminal
+git clone https://github.com/NightBattle/anfencun-fx-kurumi.git
+cd anfencun-fx-kurumi
 FX久留美\启动.bat
 ```
 
@@ -114,13 +114,14 @@ python fx_terminal.py
 | 第三方库 | **无**，只用标准库 `tkinter` / `json` / `random` / `math` / `collections` |
 | 分辨率 | 建议 1366×768 以上；程序按系统缩放自动适配（测试环境 150% 缩放） |
 
-`启动.bat` 的逻辑：只从系统 PATH 里找解释器，优先 `pythonw`（不弹黑框），没有就退回 `python`，找到后启动 `fx_terminal.py`。脚本里不写死任何本机路径。
+`启动.bat` 找解释器的顺序：`py -3` 启动器 → PATH 里的 `pythonw` / `python`（**跳过** `C:\...\WindowsApps\` 下的 0 字节应用商店别名）→ 常见安装目录（`%LOCALAPPDATA%\Programs\Python\Python31x`、`%ProgramFiles%\Python31x`）→ 同目录的 `python_path.txt`（第一行写解释器完整路径）。每个候选都会实际执行一次 `import tkinter`，能用才采用；脚本里不写死任何本机路径。
 
 **双击没反应怎么办**
 
-1. 命令行里执行 `python -c "import tkinter"`，报错说明装 Python 时没勾 tkinter（重装时勾上 tcl/tk）。
-2. 确认 `pythonw` 在 PATH：`where pythonw`。
-3. 直接运行 `python fx_terminal.py` 看报错信息；程序崩溃时会把堆栈写到 `FX久留美\error.log`。
+1. 最常见的原因是 Windows 的「应用商店 Python 别名」：`C:\Users\<你>\AppData\Local\Microsoft\WindowsApps\python.exe` 是个 0 字节占位符，双击时被它接住就什么都不发生。现在的脚本会跳过这类路径，并提示去装正式版。
+2. 命令行执行 `python -c "import tkinter"`：提示「不是内部或外部命令」＝没装 Python；报 `ModuleNotFoundError` ＝装的时候没勾 tcl/tk，重装时勾上。
+3. 还是找不到：在 `FX久留美\` 下新建 `python_path.txt`，第一行写 `pythonw.exe` 的完整路径（例如 `C:\Python312\pythonw.exe`），脚本会用它。
+4. 想看具体报错：命令行里 `python fx_terminal.py`；程序崩溃的堆栈也会写到 `FX久留美\error.log`。
 
 ---
 
@@ -320,14 +321,16 @@ SMOKE PASS: 建窗 / 免责声明门禁 / 空状态占位 / 新建账户选货�
 ## 6. 项目结构
 
 ```
-fx-kurumi-terminal/
+anfencun-fx-kurumi/
 ├─ FX久留美/                 ← 程序本体，整个文件夹就是发布包
 │  ├─ fx_terminal.py         ← 单文件源码（逻辑层 + 界面层 + 自检）
-│  ├─ 启动.bat               ← 双击启动（用 pythonw，不弹黑框）
+│  ├─ 启动.bat               ← 双击启动（自动找 Python，用 pythonw 不弹黑框）
+│  ├─ python_path.txt        ← 可选：自动找解释器失败时手动指定
 │  ├─ README.md              ← 面向使用者的简明说明
 │  ├─ assets/                ← 动画立绘（头像 / 全身 / 崩溃表情）
 │  ├─ save.json              ← 运行后生成：存档
 │  ├─ save.bak.json          ← 运行后生成：自动备份
+│  ├─ error.log              ← 崩溃时生成：异常堆栈
 │  └─ save_20261209_225000.json ← 运行后生成：手动备份
 ├─ RPD.md                    ← 需求文档（页面框架、规则、验收标准）
 ├─ DEV_PLAN.md               ← 开发计划与里程碑记录
