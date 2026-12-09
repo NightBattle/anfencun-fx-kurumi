@@ -13,6 +13,7 @@ import os
 import random
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import traceback
@@ -28,12 +29,24 @@ from tkinter import ttk
 # ============================================================================
 
 APP_TITLE = "FX久留美 · 交易终端"
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
+
+# 打包成 exe 后：素材在临时解压目录，存档要落在 exe 旁边
+FROZEN = bool(getattr(sys, "frozen", False))
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+if FROZEN:
+    APP_DIR = os.path.dirname(os.path.abspath(sys.executable))
+    RES_DIR = getattr(sys, "_MEIPASS", SCRIPT_DIR)
+else:
+    APP_DIR = SCRIPT_DIR
+    RES_DIR = SCRIPT_DIR
 ERROR_LOG = os.path.join(APP_DIR, "error.log")
-ASSET_DIR = os.path.join(APP_DIR, "assets")
+START_LOG = os.path.join(APP_DIR, "启动日志.txt")
+ASSET_DIR = os.path.join(RES_DIR, "assets")
 MASCOT_FACE = os.path.join(ASSET_DIR, "kurumi_face.png")   # 顶栏头像
 MASCOT_BODY = os.path.join(ASSET_DIR, "kurumi.png")        # 空状态立绘
 MASCOT_PANIC = os.path.join(ASSET_DIR, "kurumi_panic.png")  # 强制平仓时的崩溃表情
+ICON_FILE = os.path.join(ASSET_DIR, "kurumi.ico")          # 窗口 / 任务栏图标
+SHORTCUT_NAME = "FX久留美交易终端"
 
 DISCLAIMER_TITLE = "使用前须知"
 DISCLAIMER_LINES = (
@@ -1559,6 +1572,12 @@ class App(tk.Tk):
         if not self.ensure_disclaimer():
             return
 
+        # 第一次以 exe 方式运行时，在桌面留一个久留美图标的快捷方式
+        if FROZEN and not self.settings.get("shortcut_done"):
+            if create_desktop_shortcut():
+                self.settings["shortcut_done"] = True
+                self.save_now()
+
         if self.need_new_account and not self.skip_dialogs:
             self.after(30, self._first_run)
         elif self.load_source == "bak" and not self.skip_dialogs:
@@ -1616,6 +1635,10 @@ class App(tk.Tk):
         self.configure(bg=BG)
         self.geometry(f"{S(BASE_W)}x{S(BASE_H)}")
         self.minsize(S(1120), S(700))
+        try:
+            self.iconbitmap(default=ICON_FILE)
+        except Exception:
+            pass
 
     def _init_style(self):
         style = ttk.Style(self)
@@ -1846,6 +1869,7 @@ class App(tk.Tk):
             "selected_pair": self.selected_pair,
             "view": "detail" if self.detail_view.code else "market",
             "disclaimer_agreed": bool(self.settings.get("disclaimer_agreed", False)),
+            "shortcut_done": bool(self.settings.get("shortcut_done", False)),
         })
 
     def save_now(self):
@@ -2291,6 +2315,93 @@ class App(tk.Tk):
             self.destroy()
         except Exception:
             pass
+
+
+# ============================================================================
+# 桌面快捷方式（只在打包成 exe 后生效）
+# ============================================================================
+
+def desktop_dir() -> str:
+    """当前用户的桌面目录，兼容 OneDrive 重定向与中文桌面。"""
+    home = os.environ.get("USERPROFILE") or os.path.expanduser("~")
+    for sub in ("Desktop", os.path.join("OneDrive", "Desktop"),
+                os.path.join("OneDrive", "桌面"), "桌面"):
+        path = os.path.join(home, sub)
+        if os.path.isdir(path):
+            return path
+    return os.path.join(home, "Desktop")
+
+
+def _powershell_path() -> str:
+    """找到 powershell.exe：PATH 里没有时退回系统目录。"""
+    found = shutil.which("powershell")
+    if found:
+        return found
+    root = os.environ.get("SystemRoot") or r"C:\Windows"
+    return os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+
+
+def _debug_log(text: str):
+    if not os.environ.get("FX_DEBUG"):
+        return
+    try:
+        with open(os.path.join(APP_DIR, "_shortcut_debug.txt"), "a", encoding="utf-8") as fh:
+            fh.write(datetime.now().strftime("%H:%M:%S ") + text + "\n")
+    except Exception:
+        pass
+
+
+def create_desktop_shortcut() -> bool:
+    """在桌面创建指向本 exe 的快捷方式，成功返回 True。"""
+    if not FROZEN:
+        _debug_log("skip: not frozen")
+        return False
+    try:
+        exe = os.path.abspath(sys.executable)
+        folder = desktop_dir()
+        _debug_log(f"exe={exe} folder={folder}")
+        if not os.path.isdir(folder) or not os.path.isfile(exe):
+            _debug_log("skip: folder/exe missing")
+            return False
+        lnk = os.path.join(folder, SHORTCUT_NAME + ".lnk")
+        if os.path.exists(lnk):
+            return True
+
+        def q(text):
+            return text.replace("'", "''")
+
+        script = (
+            "$s = (New-Object -ComObject WScript.Shell).CreateShortcut('{lnk}');"
+            "$s.TargetPath = '{exe}';"
+            "$s.WorkingDirectory = '{wd}';"
+            "$s.IconLocation = '{exe},0';"
+            "$s.Description = '{title}';"
+            "$s.Save()"
+        ).format(lnk=q(lnk), exe=q(exe), wd=q(os.path.dirname(exe)),
+                 title=q(APP_TITLE))
+        ps = _powershell_path()
+        # 通过临时 .ps1 文件执行：命令行直接传中文脚本时，父进程没有控制台会让
+        # PowerShell 按 ANSI 代码页解析参数，中文路径会变成乱码导致保存失败。
+        script_path = os.path.join(APP_DIR, "_make_shortcut.ps1")
+        with open(script_path, "w", encoding="utf-8-sig", newline="\r\n") as fh:
+            fh.write(script)
+        try:
+            result = subprocess.run(
+                [ps, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                 "-File", script_path],
+                capture_output=True, timeout=20,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+        finally:
+            try:
+                os.remove(script_path)
+            except OSError:
+                pass
+        _debug_log(f"ps={ps} rc={result.returncode} err={result.stderr[:200]!r}")
+        return os.path.exists(lnk)
+    except Exception as exc:
+        _debug_log(f"error: {exc!r}")
+        return False
 
 
 def run_gui():
@@ -2926,8 +3037,39 @@ def _excepthook(exc_type, exc_value, exc_tb):
         sys.stderr.write(text)
 
 
+def _log_start(text: str):
+    """启动日志：写不进也不影响运行，用来排查「双击没反应」。"""
+    try:
+        if os.path.exists(START_LOG) and os.path.getsize(START_LOG) > 200_000:
+            with open(START_LOG, "r", encoding="utf-8", errors="replace") as fh:
+                tail = fh.read()[-50_000:]
+            with open(START_LOG, "w", encoding="utf-8") as fh:
+                fh.write(tail)
+        with open(START_LOG, "a", encoding="utf-8") as fh:
+            fh.write(f"{now_str()} {text}\n")
+    except Exception:
+        pass
+
+
 def main(argv) -> int:
     sys.excepthook = _excepthook
+    _log_start(f"启动 frozen={FROZEN} exe={sys.executable} cwd={os.getcwd()} argv={argv}")
+    try:
+        return _main(argv)
+    except Exception:
+        text = traceback.format_exc()
+        _log_start("启动失败\n" + text)
+        try:
+            from tkinter import messagebox
+            messagebox.showerror(
+                "FX久留美 启动失败",
+                text[-1200:] + "\n\n详细信息已写入程序目录的「启动日志.txt」")
+        except Exception:
+            pass
+        return 1
+
+
+def _main(argv) -> int:
     if "--selftest" in argv:
         return run_selftest()
     enable_dpi_awareness()

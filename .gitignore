@@ -13,3 +13,9 @@ FX久留美/python_path.txt
 # 工具临时产物
 .acl-reports/
 *.log
+启动日志.txt
+
+# 打包产物与临时目录
+_build/
+_tmp/
+*.zip

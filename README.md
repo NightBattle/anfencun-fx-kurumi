@@ -84,13 +84,36 @@
 
 ## 3. 安装方法
 
-### 方式一：下载发布包（推荐）
+### 方式一：下载文件夹版 zip（推荐，最不容易出问题）
+
+1. 打开 [Releases](https://github.com/NightBattle/anfencun-fx-kurumi/releases)，下载 `FX久留美交易终端-win64.zip`。
+2. **解压**到任意**可写**目录（例如 `D:\FX久留美`），路径带中文没问题。
+3. 进入解压出的 `FX久留美交易终端` 文件夹，双击 `FX久留美交易终端.exe`。
+   第一次打开会先弹《使用前须知》，勾选并点「开始使用」后，桌面会出现一个久留美图标的快捷方式（已存在就不再重复创建）。
+
+> 为什么推荐这个：它是 PyInstaller 的「文件夹版」，运行时不再往临时目录解压，
+> 启动大约 0.6 秒，也不会因为 `%TEMP%` 权限、杀毒软件或策略限制而打不开。
+> 整个文件夹可以整体复制、打包、发给别人，存档就写在 exe 旁边。
+>
+> exe 没有代码签名：Windows 可能弹「Windows 已保护你的电脑」——点「更多信息」→「仍要运行」。
+> exe 属性里能看到发布者信息：`安分寸` / `FX久留美交易终端` / `0.2.0.0`。
+
+### 方式二：下载单文件 exe（免解压，但个别机器会打不开）
+
+1. 下载 `FX久留美交易终端.exe`。
+2. 放到任意可写目录，双击运行。
+
+> 单文件版每次启动都要把内置的 Python 解压到 `%TEMP%`：
+> 在部分电脑上（临时目录被安全策略限制、磁盘满、杀软拦截）会**双击后毫无反应**。
+> 如果遇到这种情况，请改用方式一。启动信息与报错会写在同目录的 `启动日志.txt` 里。
+
+### 方式三：下载发布包（需要本机有 Python）
 
 1. 打开 [Releases](https://github.com/NightBattle/anfencun-fx-kurumi/releases)，下载最新 `fx-kurumi-terminal-vX.Y.Z.zip`。
 2. 解压到任意目录（路径带中文也可以）。
 3. 双击 `FX久留美\启动.bat`。
 
-### 方式二：从源码运行
+### 方式四：从源码运行
 
 ```bat
 git clone https://github.com/NightBattle/anfencun-fx-kurumi.git
@@ -104,6 +127,23 @@ FX久留美\启动.bat
 cd FX久留美
 python fx_terminal.py
 ```
+
+### 自己打包 exe
+
+```powershell
+python -m pip install --user pyinstaller
+powershell -ExecutionPolicy Bypass -File tools\build_exe.ps1
+```
+
+一次产出两个版本：
+
+| 产物 | 说明 |
+|---|---|
+| `_build\dist-onedir\FX久留美交易终端\` | 文件夹版（推荐分发，整目录拷走即可） |
+| `_build\FX久留美交易终端-win64.zip` | 上面那个文件夹的压缩包 |
+| `_build\dist\FX久留美交易终端.exe` | 单文件版（免解压，但依赖 `%TEMP%` 可写） |
+
+图标由 `FX久留美\tools\make_icon.py` 从 `assets/kurumi_face.png` 生成多尺寸 `.ico`，缺图标时打包脚本会自动调用它；版本/发布者信息在 `tools\version_info.txt`。
 
 ### 环境要求
 
@@ -122,6 +162,9 @@ python fx_terminal.py
 2. 命令行执行 `python -c "import tkinter"`：提示「不是内部或外部命令」＝没装 Python；报 `ModuleNotFoundError` ＝装的时候没勾 tcl/tk，重装时勾上。
 3. 还是找不到：在 `FX久留美\` 下新建 `python_path.txt`，第一行写 `pythonw.exe` 的完整路径（例如 `C:\Python312\pythonw.exe`），脚本会用它。
 4. 想看具体报错：命令行里 `python fx_terminal.py`；程序崩溃的堆栈也会写到 `FX久留美\error.log`。
+5. **打包版（exe）双击没反应**：先看同目录下有没有 `启动日志.txt`——
+   - 有日志、最后一行是「启动失败」：把下面那段报错发出来即可定位；
+   - 完全没有这个文件：说明 Windows 连进程都没拉起来（见方式一的说明，改用文件夹版）。
 
 ---
 

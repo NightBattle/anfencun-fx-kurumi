@@ -1,0 +1,29 @@
+# PyInstaller 版本信息：让 exe 属性里显示「发布者」与版本号。
+# 用法：--version-file tools/version_info.txt
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers=(0, 2, 0, 0),
+    prodvers=(0, 2, 0, 0),
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo([
+      StringTable('080404B0', [
+        StringStruct('CompanyName', '安分寸'),
+        StringStruct('FileDescription', 'FX久留美 · 外汇保证金交易模拟器'),
+        StringStruct('FileVersion', '0.2.0.0'),
+        StringStruct('InternalName', 'fx_terminal'),
+        StringStruct('LegalCopyright', '代码 MIT；角色素材版权归 ©でむにゃん・炭酸だいすき／KADOKAWA／「FX戦士くるみちゃん」製作委員会'),
+        StringStruct('OriginalFilename', 'FX久留美交易终端.exe'),
+        StringStruct('ProductName', 'FX久留美交易终端'),
+        StringStruct('ProductVersion', '0.2.0.0')
+      ])
+    ]),
+    VarFileInfo([VarStruct('Translation', [2052, 1200])])
+  ]
+)
