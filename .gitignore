@@ -1,0 +1,14 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# 游戏运行时存档（属于个人数据，不进版本库）
+FX久留美/save.json
+FX久留美/save.bak.json
+FX久留美/save_*.json
+FX久留美/*.tmp
+
+# 工具临时产物
+.acl-reports/
+*.log
