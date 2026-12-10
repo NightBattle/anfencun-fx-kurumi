@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FX久留美 · 截图</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #150f18; overflow: hidden; }
+  #app-frame { width: 100vw; height: 100vh; border: 0; display: block; }
+</style>
+</head>
+<body>
+<iframe id="app-frame" src="../index.html"></iframe>
+<script>
+const view = new URLSearchParams(location.search).get("view") || "market";
+const frame = document.getElementById("app-frame");
+
+function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+frame.addEventListener("load", async () => {
+  const win = frame.contentWindow;
+  const doc = frame.contentDocument;
+  for (let i = 0; i < 50 && !(win.__fx && doc.readyState === "complete"); i++) await wait(80);
+  const fx = win.__fx;
+  if (!fx) return;
+  fx.setPaused(true);
+  try { localStorage.clear(); } catch (e) { /* ignore */ }
+
+  // 跳过免责声明
+  const box = doc.getElementById("agreeBox");
+  if (box) {
+    box.checked = true;
+    box.dispatchEvent(new win.Event("change", { bubbles: true }));
+    doc.getElementById("btnAgree").click();
+    await wait(120);
+  }
+
+  if (view === "market") {
+    await wait(200);
+    return;
+  }
+
+  // 先开两笔仓，让详情/持仓/记录页有内容
+  fx.account.open(fx.market, "USDJPY", 1, 2, 100);
+  fx.account.open(fx.market, "USDJPY", -1, 1, 50);
+  fx.account.open(fx.market, "EURJPY", 1, 1, 100);
+  fx.account.close(fx.market, fx.account.positions[2]);
+  fx.market.tick(30);
+  fx.refreshAll ? fx.refreshAll() : null;
+
+  if (view === "liq") {
+    const pos = fx.account.open(fx.market, "USDJPY", 1, 5, 500);
+    fx.market.get("USDJPY").price = pos.openPrice * 0.93;
+    fx.ui.paused = false;
+    fx.stepMarket();
+    fx.setPaused(true);
+    await wait(200);
+    return;
+  }
+
+  if (view === "detail" || view === "order") {
+    doc.querySelector('.card[data-pair="USDJPY"]').click();
+    await wait(150);
+  } else if (view === "positions" || view === "account" || view === "records" || view === "history") {
+    const name = view === "history" ? "records" : view;
+    doc.querySelector(`.nav-btn[data-view="${name}"]`).click();
+    await wait(150);
+  }
+  // 触发一次渲染，让盈亏/余额更新
+  win.dispatchEvent(new win.Event("resize"));
+});
+</script>
+</body>
+</html>

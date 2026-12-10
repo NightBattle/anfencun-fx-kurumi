@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 深色主题：去掉标题栏，窗口底色和网页一致，避免启动时白屏闪一下 -->
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#150f18</item>
+        <item name="android:colorBackground">#150f18</item>
+        <item name="android:statusBarColor">#150f18</item>
+        <item name="android:navigationBarColor">#150f18</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

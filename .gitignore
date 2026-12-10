@@ -19,3 +19,12 @@ FX久留美/python_path.txt
 _build/
 _tmp/
 *.zip
+
+# 移动端测试产物
+移动端/shots/
+移动端/tests/__pycache__/
+
+# APK 构建产物与工具链（体积大，不进版本库）
+移动端/dist/
+移动端/android/build/
+_android/

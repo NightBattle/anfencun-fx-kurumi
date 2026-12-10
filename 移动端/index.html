@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#150f18">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>FX久留美 · 交易终端</title>
+<link rel="icon" href="assets/kurumi.ico">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app" class="app">
+
+  <!-- 顶栏 -->
+  <header class="topbar">
+    <img class="avatar" src="assets/kurumi_face.png" alt="久留美">
+    <div class="brand">
+      <div class="brand-title">FX久留美</div>
+      <div class="brand-sub">
+        <span id="statusDot" class="dot"></span>
+        <span id="statusText">运行中</span>
+      </div>
+    </div>
+    <div class="top-right">
+      <button id="btnPause" class="chip">暂停</button>
+      <button class="chip speed" data-speed="1">1x</button>
+      <button class="chip speed" data-speed="2">2x</button>
+      <button class="chip speed" data-speed="3">5x</button>
+    </div>
+  </header>
+
+  <div class="balancebar">
+    <span class="balance-label">余额</span>
+    <span id="balanceValue" class="balance-value">300,000 円</span>
+  </div>
+
+  <!-- 行情列表 -->
+  <main id="viewMarket" class="view">
+    <div id="cards" class="cards"></div>
+    <div class="empty" id="marketTip">点货币卡片看 K 线、下单</div>
+  </main>
+
+  <!-- 详情页 -->
+  <main id="viewDetail" class="view hidden">
+    <div class="detail-head">
+      <button id="btnBack" class="chip back">‹ 行情</button>
+      <span id="detailPair" class="detail-pair">USD/JPY</span>
+      <span id="detailBid" class="detail-quote">买 —</span>
+      <span id="detailAsk" class="detail-quote">卖 —</span>
+      <span id="detailPct" class="detail-pct">+0.00%</span>
+    </div>
+    <canvas id="chart" class="chart"></canvas>
+    <div id="detailPositions" class="detail-positions"></div>
+
+    <section class="panel order">
+      <div class="order-head">下单</div>
+      <div class="seg" id="sideSeg">
+        <button class="seg-btn buy active" data-side="1">买入</button>
+        <button class="seg-btn sell" data-side="-1">卖出</button>
+      </div>
+      <div class="order-label">杠杆</div>
+      <div class="levers" id="levers"></div>
+      <div class="order-label">手数 <span class="unit">（1 手 = 10,000 货币）</span></div>
+      <div class="lotrow">
+        <button class="step" id="lotMinus">−</button>
+        <span id="lotValue" class="lotvalue">1</span>
+        <button class="step" id="lotPlus">+</button>
+      </div>
+      <div class="preview">
+        <div><span>名义金额</span><b id="pvNotional">—</b></div>
+        <div><span>占用保证金</span><b id="pvMargin">—</b></div>
+        <div><span>点差成本</span><b id="pvSpread">—</b></div>
+        <div><span>爆仓价</span><b id="pvLiq">—</b></div>
+      </div>
+      <button id="btnOrder" class="trade-btn buy">买入开仓</button>
+    </section>
+  </main>
+
+  <!-- 账户 -->
+  <main id="viewAccount" class="view hidden">
+    <div class="grid2" id="accountGrid"></div>
+    <div class="actions">
+      <button id="btnBackup" class="chip wide">手动备份</button>
+      <button id="btnReset" class="chip wide danger">重新开始</button>
+    </div>
+    <div class="hint">存档在浏览器本地（localStorage），清除浏览器数据会一起清掉。</div>
+  </main>
+
+  <!-- 持仓 -->
+  <main id="viewPositions" class="view hidden">
+    <div class="list-head">
+      <span id="posCount">持仓 0</span>
+      <button id="btnCloseAll" class="chip danger">一键全平</button>
+    </div>
+    <div id="positions" class="rows"></div>
+  </main>
+
+  <!-- 记录 -->
+  <main id="viewRecords" class="view hidden">
+    <div class="list-head"><span id="recCount">交易记录 0</span></div>
+    <div id="records" class="rows"></div>
+  </main>
+
+  <!-- 底部导航 -->
+  <nav class="bottomnav" id="bottomNav">
+    <button class="nav-btn active" data-view="market">行情</button>
+    <button class="nav-btn" data-view="positions">持仓 <span id="navPosCount">0</span></button>
+    <button class="nav-btn" data-view="records">记录 <span id="navRecCount">0</span></button>
+    <button class="nav-btn" data-view="account">账户</button>
+  </nav>
+
+  <!-- 浮动提示 -->
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- 免责声明 -->
+  <div id="disclaimer" class="overlay hidden">
+    <div class="modal">
+      <div class="modal-title">使用前须知</div>
+      <div class="modal-body">
+        <ol id="disclaimerList"></ol>
+      </div>
+      <label class="agree">
+        <input type="checkbox" id="agreeBox">
+        <span>我已阅读并同意以上条款</span>
+      </label>
+      <div class="modal-actions">
+        <button id="btnAgree" class="chip wide" disabled>开始使用</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 强制平仓 -->
+  <div id="liqModal" class="overlay hidden">
+    <div class="modal liq">
+      <div class="liq-body">
+        <img class="liq-img" src="assets/kurumi_panic.png" alt="">
+        <div class="liq-text">
+          <div class="liq-title">触发强制平仓</div>
+          <div id="liqInfo" class="liq-info"></div>
+          <div class="liq-hint">先把这一局收掉，重新来过。</div>
+        </div>
+      </div>
+      <button id="btnRestart" class="trade-btn restart full">重新开始</button>
+    </div>
+  </div>
+
+</div>
+<script src="js/engine.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>

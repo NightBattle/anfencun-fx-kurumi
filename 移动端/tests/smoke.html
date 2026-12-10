@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>FX久留美 · 界面冒烟</title>
+<style>
+  body { margin: 0; background: #150f18; color: #f9eff6; font: 13px/1.6 Consolas, monospace; }
+  #stage { position: fixed; left: -5000px; top: 0; }
+  #frame { width: 390px; height: 844px; border: 0; }
+  #out { padding: 16px; white-space: pre-wrap; }
+  .ok { color: #7ad7a0; } .bad { color: #ff3355; }
+</style>
+</head>
+<body>
+<div id="stage"><iframe id="frame" src="../index.html"></iframe></div>
+<pre id="out">running…</pre>
+<script>
+const out = [];
+let pass = 0, fail = 0;
+
+function record(name, ok, detail) {
+  if (ok) { pass++; out.push(`PASS  ${name}   ${detail || ""}`); }
+  else { fail++; out.push(`FAIL  ${name}   ${detail || ""}`); }
+}
+
+function assert(cond, msg) { if (!cond) throw new Error(msg || "断言失败"); }
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+let win, doc, fx;
+
+async function step(name, fn) {
+  try {
+    const detail = await fn();
+    record(name, true, typeof detail === "string" ? detail : "");
+  } catch (err) {
+    record(name, false, err.message);
+  }
+  await flush();
+}
+
+async function run() {
+  try { localStorage.clear(); } catch (e) { /* 忽略 */ }
+
+  const frame = document.getElementById("frame");
+  frame.src = "../index.html?smoke=" + Date.now();
+
+  await step("U1 页面加载", async () => {
+    for (let i = 0; i < 60; i++) {
+      await wait(100);
+      win = frame.contentWindow;
+      if (win && win.__fx && win.document.readyState === "complete") break;
+    }
+    assert(win && win.__fx, "界面没有启动");
+    doc = win.document;
+    fx = win.__fx;
+    fx.setPaused(true);
+    return doc.title;
+  });
+
+  await step("U2 六张行情卡片", async () => {
+    const cards = doc.querySelectorAll(".card");
+    assert(cards.length === 6, `得到 ${cards.length} 张`);
+    return cards.length + " 张";
+  });
+
+  await step("U3 首次进入弹免责声明", async () => {
+    const modal = doc.getElementById("disclaimer");
+    assert(!modal.classList.contains("hidden"), "声明没有弹出");
+    assert(doc.querySelectorAll("#disclaimerList li").length === 6, "条款条数不对");
+    return "6 条条款";
+  });
+
+  await step("U4 勾选后才可开始", async () => {
+    const btn = doc.getElementById("btnAgree");
+    assert(btn.disabled, "未勾选时按钮应禁用");
+    const box = doc.getElementById("agreeBox");
+    box.checked = true;
+    box.dispatchEvent(new win.Event("change", { bubbles: true }));
+    assert(!btn.disabled, "勾选后按钮应可用");
+    btn.click();
+    await wait(50);
+    assert(doc.getElementById("disclaimer").classList.contains("hidden"), "点击后应关闭");
+    return "门禁正常";
+  });
+
+  await step("U5 卡片价格已填充", async () => {
+    await wait(120);
+    const price = doc.querySelector(".card .card-price").textContent;
+    assert(/^\d/.test(price), `价格异常：${price}`);
+    const pct = doc.querySelector(".card .card-pct").textContent;
+    assert(/%$/.test(pct), `涨跌幅异常：${pct}`);
+    return `${price} ${pct}`;
+  });
+
+  await step("U6 点卡片进入详情", async () => {
+    doc.querySelector(".card").click();
+    await wait(80);
+    const view = doc.getElementById("viewDetail");
+    assert(!view.classList.contains("hidden"), "详情页未显示");
+    assert(doc.getElementById("detailPair").textContent.includes("/"), "标题不对");
+    return doc.getElementById("detailPair").textContent;
+  });
+
+  await step("U7 K 线画布已渲染", async () => {
+    const c = doc.getElementById("chart");
+    assert(c.width > 0 && c.height > 0, "画布尺寸为 0");
+    assert(doc.getElementById("bottomNav").classList.contains("hidden"), "详情页应隐藏底部导航");
+    return `${c.width}×${c.height}`;
+  });
+
+  await step("U8 切换杠杆", async () => {
+    const btn = Array.from(doc.querySelectorAll(".lever")).find((b) => b.dataset.lev === "200");
+    btn.click();
+    await wait(50);
+    assert(btn.classList.contains("active"), "200x 未高亮");
+    assert(fx.settings.leverage === 200, "设置未更新");
+    return "200x";
+  });
+
+  await step("U9 手数加减", async () => {
+    doc.getElementById("lotPlus").click();
+    await wait(30);
+    assert(doc.getElementById("lotValue").textContent === "2", "手数没有变成 2");
+    doc.getElementById("lotMinus").click();
+    await wait(30);
+    assert(doc.getElementById("lotValue").textContent === "1", "手数没有回到 1");
+    return "1 → 2 → 1";
+  });
+
+  await step("U10 预览金额联动", async () => {
+    const notional = doc.getElementById("pvNotional").textContent;
+    const margin = doc.getElementById("pvMargin").textContent;
+    assert(/\d/.test(notional) && notional !== "—", "名义金额未填充");
+    assert(/\d/.test(margin) && margin !== "—", "保证金未填充");
+    return `${notional} / ${margin}`;
+  });
+
+  await step("U11 下单成功", async () => {
+    doc.getElementById("btnOrder").click();
+    await wait(80);
+    assert(fx.account.positions.length === 1, `持仓数 ${fx.account.positions.length}`);
+    assert(doc.getElementById("navPosCount").textContent === "1", "导航计数未更新");
+    return `持仓 ${fx.account.positions.length}`;
+  });
+
+  await step("U12 详情页平仓", async () => {
+    const btn = doc.querySelector("#detailPositions .close-btn");
+    assert(btn, "没有平仓按钮");
+    btn.click();
+    await wait(80);
+    assert(fx.account.positions.length === 0, "持仓未清空");
+    assert(fx.account.records.length === 1, "记录未生成");
+    return "记录 1 条";
+  });
+
+  await step("U13 底部导航切到账户", async () => {
+    doc.querySelector('.nav-btn[data-view="account"]').click();
+    await wait(60);
+    assert(!doc.getElementById("viewAccount").classList.contains("hidden"), "账户页未显示");
+    const cells = doc.querySelectorAll("#accountGrid .cell");
+    assert(cells.length === 8, `账户格子 ${cells.length} 个`);
+    return `${cells.length} 项`;
+  });
+
+  await step("U14 一键全平", async () => {
+    fx.account.open(fx.market, "EURJPY", 1, 1, 100);
+    fx.account.open(fx.market, "GBPJPY", -1, 1, 100);
+    doc.querySelector('.nav-btn[data-view="positions"]').click();
+    await wait(60);
+    doc.getElementById("btnCloseAll").click();
+    await wait(80);
+    assert(fx.account.positions.length === 0, "未全部平仓");
+    assert(fx.account.records.length === 3, `记录 ${fx.account.records.length} 条`);
+    return "2 笔平掉";
+  });
+
+  await step("U15 强制平仓弹窗", async () => {
+    const pos = fx.account.open(fx.market, "USDJPY", 1, 5, 500);
+    const p = fx.market.get("USDJPY");
+    p.price = pos.openPrice * 0.93;   // 5 手 500x 约跌 3.9% 就穿 50% 维持率，这里砸 7%
+    fx.ui.paused = false;
+    fx.stepMarket();
+    fx.setPaused(true);
+    await wait(80);
+    assert(doc.getElementById("liqModal").classList.contains("hidden") === false, "弹窗未出现");
+    assert(fx.isTradeLocked(), "应锁定交易");
+    return "弹窗已出现";
+  });
+
+  await step("U16 重新开始", async () => {
+    doc.getElementById("btnRestart").click();
+    await wait(80);
+    assert(fx.account.positions.length === 0, "持仓未清空");
+    assert(fx.account.balance === fx.account.initialBalance, "余额未回到初始");
+    assert(!fx.isTradeLocked(), "未解锁");
+    return `余额 ${fx.account.balance}`;
+  });
+
+  await step("U17 存档写入本地", async () => {
+    fx.saveNow();
+    const raw = localStorage.getItem("fxkurumi.save");
+    assert(raw && raw.length > 100, "localStorage 没有存档");
+    const obj = JSON.parse(raw);
+    assert(obj.version === 1 && obj.account, "存档结构不对");
+    return `${Math.round(raw.length / 1024)} KB`;
+  });
+}
+
+run().then(() => {
+  const total = pass + fail;
+  document.getElementById("out").innerHTML =
+    out.map((l) => `<span class="${l.startsWith("PASS") ? "ok" : "bad"}">${l}</span>`).join("\n") +
+    `\n\n${pass}/${total} passed`;
+  document.title = `${pass}/${total} passed`;
+  window.__result = { pass, fail, total, lines: out };
+}).catch((err) => {
+  document.getElementById("out").textContent = "测试脚本异常：" + err.stack;
+  document.title = "ERROR";
+  window.__result = { pass, fail: 1, total: pass + 1, lines: [String(err)] };
+});
+</script>
+</body>
+</html>

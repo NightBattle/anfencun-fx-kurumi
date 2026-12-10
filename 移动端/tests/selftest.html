@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>FX久留美 · 引擎自测</title>
+<style>
+  body { background: #150f18; color: #f9eff6; font: 13px/1.6 Consolas, monospace; padding: 16px; }
+  .ok { color: #7ad7a0; }
+  .bad { color: #ff3355; }
+  pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<pre id="out">running…</pre>
+<script src="../js/engine.js"></script>
+<script>
+const E = window.FXEngine;
+
+const out = [];
+let pass = 0, fail = 0;
+
+function check(name, fn) {
+  try {
+    const detail = fn();
+    if (detail === false) throw new Error("断言为 false");
+    pass++;
+    out.push(`PASS  ${name}   ${detail === true || detail === undefined ? "" : detail}`);
+  } catch (err) {
+    fail++;
+    out.push(`FAIL  ${name}   ${err.message}`);
+  }
+}
+function assert(cond, msg) { if (!cond) throw new Error(msg || "断言失败"); }
+function near(a, b, tol = 1e-6) { return Math.abs(a - b) <= tol; }
+
+// 固定随机源，保证结果可复现
+let seed = 42;
+E.setRandom(() => {
+  seed = (seed * 1664525 + 1013904223) % 4294967296;
+  return (seed >>> 0) / 4294967296;
+});
+
+const market = new E.Market("JPY");
+const acc = new E.Account(300000, "JPY");
+
+check("S1 货币对数量", () => {
+  assert(market.codes().length === 6, `得到 ${market.codes().length}`);
+  return market.codes().join(",");
+});
+
+check("S2 点差与买卖价", () => {
+  const p = market.get("USDJPY");
+  assert(p.ask > p.bid, "ask 应大于 bid");
+  assert(near(p.ask - p.bid, p.spread, 1e-9), "买卖价差应等于点差");
+  return `${p.bid} / ${p.ask} 点差 ${p.spread}`;
+});
+
+check("S3 涨跌幅按开盘价算", () => {
+  const p = market.get("EURJPY");
+  assert(p.startPrice > 0, "缺少开盘价");
+  assert(near(p.changePct, (p.price / p.startPrice - 1) * 100, 1e-12), `得到 ${p.changePct}`);
+  return `${(p.changePct * 100).toFixed(2)}%`;
+});
+
+check("S4 推进后价格变化", () => {
+  const p = market.get("USDJPY");
+  const before = p.price;
+  market.tick(20);
+  assert(Math.abs(p.price - before) > 1e-9, "价格没有变化");
+  return `${before.toFixed(3)} → ${p.price.toFixed(3)}`;
+});
+
+check("S5 手数非法被拒", () => {
+  let threw = false;
+  try { acc.open(market, "USDJPY", 1, 0, 100); } catch (e) { threw = true; }
+  assert(threw, "0 手应当被拒绝");
+  return "0 手被拒绝";
+});
+
+check("S6 杠杆非法被拒", () => {
+  let threw = false;
+  try { acc.open(market, "USDJPY", 1, 1, 33); } catch (e) { threw = true; }
+  assert(threw, "33 倍应当被拒绝");
+  return "33x 被拒绝";
+});
+
+check("S7 保证金公式", () => {
+  const p = market.get("USDJPY");
+  const margin = acc.marginFor(market, "USDJPY", 1, 3, 100);
+  assert(near(margin, 3 * E.LOT_UNIT * p.ask / 100, 1e-6), "保证金公式不符");
+  return `3 手 100x = ${E.fmtMoney(margin)}`;
+});
+
+check("S8 开仓占用可用保证金", () => {
+  const freeBefore = acc.freeMargin(market);
+  const usedBefore = acc.usedMargin(market);
+  const pos = acc.open(market, "USDJPY", 1, 1, 100);
+  const freeAfter = acc.freeMargin(market);
+  const usedAfter = acc.usedMargin(market);
+  // 占用保证金必须精确增加；可用保证金还要多扣掉开仓瞬间的点差成本
+  assert(near(usedAfter - usedBefore, pos.margin, 1e-6), "占用保证金应等于 pos.margin");
+  const spreadCost = market.get("USDJPY").spread * E.LOT_UNIT * pos.lots;
+  assert(near(freeBefore - freeAfter, pos.margin + spreadCost, 1e-6),
+         `可用保证金减少 ${freeBefore - freeAfter}，期望 ${pos.margin + spreadCost}`);
+  return `占用 +${E.fmtMoney(usedAfter - usedBefore)}`;
+});
+
+check("S9 浮动盈亏随价格变化", () => {
+  const pos = acc.positionsOf("USDJPY")[0];
+  const p = market.get("USDJPY");
+  const before = acc.positionPnl(market, pos);
+  p.price += 0.5;
+  const after = acc.positionPnl(market, pos);
+  assert(near(after - before, 0.5 * E.LOT_UNIT * pos.lots, 1e-6), "盈亏变化不符合手数×点差");
+  p.price -= 0.5;
+  return `+0.5 → ${E.fmtMoney(after - before)}`;
+});
+
+check("S10 平仓结算", () => {
+  const pos = acc.positionsOf("USDJPY")[0];
+  const p = market.get("USDJPY");
+  const expected = (p.closePrice(pos.side) - pos.openPrice) * E.LOT_UNIT * pos.lots * pos.side;
+  const balBefore = acc.balance;
+  const rec = acc.close(market, pos, "手动");
+  assert(near(rec.pnl, expected, 1e-6), "记录盈亏不一致");
+  assert(near(acc.balance - balBefore, expected, 1e-6), "余额未按盈亏结算");
+  assert(acc.positions.length === 0, "平仓后不应还有持仓");
+  return `盈亏 ${E.fmtMoney(rec.pnl)}`;
+});
+
+check("S11 一键全平", () => {
+  acc.open(market, "EURJPY", 1, 1, 100);
+  acc.open(market, "GBPJPY", -1, 1, 50);
+  const n = acc.positions.length;
+  const closed = acc.closeAll(market, "手动");
+  assert(closed.length === n, "平仓数量不符");
+  assert(acc.positions.length === 0, "应已清空");
+  return `${n} 笔全部平掉`;
+});
+
+check("S12 保证金不足被拒", () => {
+  let threw = false;
+  try { acc.open(market, "USDJPY", 1, 100, 10); } catch (e) { threw = e instanceof E.InsufficientMargin; }
+  assert(threw, "应当抛出 InsufficientMargin");
+  return "抛出 InsufficientMargin";
+});
+
+check("S13 维持率计算", () => {
+  acc.open(market, "USDJPY", 1, 2, 100);
+  const ratio = acc.maintenance(market);
+  assert(ratio !== null && ratio > 100, `维持率 ${ratio}`);
+  acc.closeAll(market, "手动");
+  assert(acc.maintenance(market) === null, "空仓时维持率应为 null");
+  return `空仓为 null，有仓为 ${ratio.toFixed(1)}%`;
+});
+
+check("S14 强平触发", () => {
+  const p = market.get("USDJPY");
+  const keepPrice = p.price;
+  try {
+    const a = new E.Account(600000, "JPY");
+    const pos = a.open(market, "USDJPY", 1, 5, 500);
+    // 5 手 500x 需要跌约 7.9% 才跌破 50% 维持率，这里直接砸 10%
+    p.price = pos.openPrice * 0.90;
+    const closed = a.checkLiquidation(market);
+    assert(closed.length >= 1, "应当触发强平");
+    assert(a.positions.length === 0, "强平后应无持仓");
+    assert(closed[0].reason === "强制平仓", "平仓原因应为强制平仓");
+    return `平 ${closed.length} 笔，余额 ${E.fmtMoney(a.balance)}`;
+  } finally {
+    p.price = keepPrice;   // 还原价格，别污染后面的用例
+  }
+});
+
+check("S15 存档往返一致", () => {
+  const a = new E.Account(250000, "JPY");
+  a.open(market, "AUDJPY", 1, 3, 50);
+  const state = E.buildState(a, market, { speed: 2 });
+  const json = JSON.parse(JSON.stringify(state));
+  const back = E.restoreState(json);
+  assert(near(back.account.balance, a.balance, 1e-6), "余额不一致");
+  assert(back.account.positions.length === a.positions.length, "持仓数量不一致");
+  assert(back.settings.speed === 2, "设置未还原");
+  return `余额 ${E.fmtMoney(back.account.balance)}，持仓 ${back.account.positions.length}`;
+});
+
+check("S16 存档版本校验", () => {
+  let threw = false;
+  try { E.restoreState({ version: 99 }); } catch (e) { threw = true; }
+  assert(threw, "版本不符应当报错");
+  return "版本不符被拒绝";
+});
+
+check("S17 K 线聚合", () => {
+  const p = new E.MarketPair("TST", "T/ST", 100, 0.0001, 0.004, 3);
+  for (let i = 0; i < E.CANDLE_STEPS * 3; i++) p.recordCandle(100 + i * 0.01);
+  assert(p.candles.length === 3, `得到 ${p.candles.length} 根`);
+  const c = p.candles[0];
+  assert(near(c[0], 100, 1e-9) && near(c[3], 100 + (E.CANDLE_STEPS - 1) * 0.01, 1e-9), "首根 OHLC 不对");
+  return `3 根，首根开 ${c[0].toFixed(2)} 收 ${c[3].toFixed(2)}`;
+});
+
+check("S18 价格小数位", () => {
+  assert(E.priceDecimals(150.123) === 3, ">100 应为 3 位");
+  assert(E.priceDecimals(1.0876) === 5, ">1 应为 5 位");
+  assert(E.priceDecimals(0.0066) === 7, "<1 应为 7 位");
+  return "3 / 5 / 7 位";
+});
+
+check("S19 红涨蓝跌", () => {
+  assert(E.trendColor(1) === E.PALETTE.up, "涨应为红");
+  assert(E.trendColor(-1) === E.PALETTE.down, "跌应为蓝");
+  assert(E.trendColor(0) === E.PALETTE.text, "平应为正文色");
+  return `${E.PALETTE.up} / ${E.PALETTE.down}`;
+});
+
+check("S20 手数上限", () => {
+  const a = new E.Account(1e9, "JPY");
+  const n = a.maxLots(market, "USDJPY", 10);
+  assert(n === E.MAX_LOTS, `应为 ${E.MAX_LOTS}，得到 ${n}`);
+  return `最多 ${n} 手`;
+});
+
+check("S21 爆仓价方向正确", () => {
+  const a = new E.Account(300000, "JPY");
+  const liqLong = a.liquidationPrice(market, "USDJPY", 1, 1, 100);
+  const liqShort = a.liquidationPrice(market, "USDJPY", -1, 1, 100);
+  assert(liqLong !== null && liqShort !== null, "应能算出爆仓价");
+  assert(liqLong < market.get("USDJPY").price, "多头爆仓价应低于现价");
+  assert(liqShort > market.get("USDJPY").price, "空头爆仓价应高于现价");
+  return `多 ${liqLong.toFixed(3)} / 空 ${liqShort.toFixed(3)}`;
+});
+
+const total = pass + fail;
+document.getElementById("out").innerHTML =
+  out.map((l) => `<span class="${l.startsWith("PASS") ? "ok" : "bad"}">${l}</span>`).join("\n") +
+  `\n\n${pass}/${total} passed`;
+document.title = `${pass}/${total} passed`;
+window.__result = { pass, fail, total, lines: out };
+</script>
+</body>
+</html>
