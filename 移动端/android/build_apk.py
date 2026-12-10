@@ -28,7 +28,7 @@ JDK = os.path.join(TOOLCHAIN, "jdk17")
 BT = os.path.join(TOOLCHAIN, "build-tools")
 PLATFORM = os.path.join(TOOLCHAIN, "platform-33")
 
-APK_NAME = "FX久留美-v1.0.apk"
+APK_NAME = "FX久留美-v1.1.0.apk"
 VERSION_CODE = "1"
 VERSION_NAME = "1.0"
 MIN_SDK = "24"
